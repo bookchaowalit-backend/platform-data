@@ -14,8 +14,8 @@ import shutil
 import subprocess
 import tempfile
 import unittest
-from unittest import mock
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -309,6 +309,9 @@ class SourceVerificationTests(_RepoCopy):
     def setUp(self) -> None:
         super().setUp()
         self.book_dev = Path(self._temp.name) / "book-dev"
+        self.enterContext(
+            mock.patch.dict(os.environ, {"SOLO_ARCHITECTURE_SNAPSHOT": str(self.root / "unavailable-snapshot")})
+        )
         self.checkout = self.book_dev / "github" / "synthetic" / "producer"
         (self.checkout / "src" / "book_synth").mkdir(parents=True)
         (self.checkout / "systems" / "architecture").mkdir(parents=True)
