@@ -252,7 +252,10 @@ select the tenant workspace and actor. Caller workspace headers/body fields
 without a valid signature never select a workspace. Missing/forged tokens
 are 401, missing scope/wrong service workspace are 403. A different actor
 cannot reuse or finalize a mapping (403); a different tenant cannot see it
-(404). Policy names come from the trusted service body; the consuming AI
+(404). The two leg reservations use the reserved idempotency-key prefix `service:`:
+the ordinary `/v1/reservations` routes refuse to create such a key (422) and treat
+those legs as unknown (404), so only the actor-bound admission can finalize them.
+Policy names come from the trusted service body; the consuming AI
 client must select them from operator configuration, never end-user input.
 
 The global policy/reservation lives in the system workspace. Tenant policy,

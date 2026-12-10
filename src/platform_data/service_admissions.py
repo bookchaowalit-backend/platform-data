@@ -10,7 +10,7 @@ from fastapi import Depends, HTTPException, Request
 from platform_backend_core import AuthenticationError, Principal, require_scope
 from pydantic import Field
 
-from .app import Body, Reservation, Settlement, one
+from .app import SERVICE_LEG_PREFIX, Body, Reservation, Settlement, one
 
 
 class ServiceReservation(Reservation):
@@ -77,7 +77,7 @@ def register_service_admissions(app, database, verifier, reserve_leg, finish_leg
         # recovered using the same UUID-derived keys; no ambiguous leg is freed.
         global_leg = reserve_leg(Reservation(
             policy=body.global_policy, units=body.units,
-            idempotency_key='service:global:' + str(mapping_id),
+            idempotency_key=SERVICE_LEG_PREFIX + "global:" + str(mapping_id),
             ttl_seconds=body.ttl_seconds), service)
         if global_leg['status'] != 'pending':
             raise HTTPException(409, 'Global reservation is no longer pending')
@@ -87,7 +87,7 @@ def register_service_admissions(app, database, verifier, reserve_leg, finish_leg
 
         tenant_leg = reserve_leg(Reservation(
             policy=body.policy, units=body.units,
-            idempotency_key='service:tenant:' + str(mapping_id),
+            idempotency_key=SERVICE_LEG_PREFIX + "tenant:" + str(mapping_id),
             ttl_seconds=body.ttl_seconds), caller)
         if tenant_leg['status'] != 'pending':
             raise HTTPException(409, 'Tenant reservation is no longer pending')
