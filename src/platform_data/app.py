@@ -91,6 +91,10 @@ class Settlement(Body):
     actual_units: Annotated[int, Field(strict=True, ge=0, le=10**12)]
 
 
+# Idempotency keys of composite admission legs (service_admissions.py).
+SERVICE_LEG_PREFIX = 'service:'
+
+
 def one(conn, sql, args=()):
     with conn.cursor(row_factory=dict_row) as cursor:
         return cursor.execute(sql, args).fetchone()
@@ -218,7 +222,13 @@ def create_app(database: Database, verifier: TokenVerifier, *, system_workspace:
             return {'key':key,'limit':row['limit_units'],'window_seconds':row['window_seconds'],'debt':row['debt']}
 
     @app.post('/v1/reservations')
-    def reserve(body: Reservation,p: Principal=Depends(require_scope('quotas:reserve'))):
+    def reserve_route(body: Reservation,p: Principal=Depends(require_scope('quotas:reserve'))):
+        # Composite admission legs live in the same table; only that path may own their keys.
+        if body.idempotency_key.startswith(SERVICE_LEG_PREFIX):
+            raise HTTPException(422,'Idempotency key prefix is reserved')
+        return reserve(body,p)
+
+    def reserve(body: Reservation,p: Principal):
         with database.transaction(p.workspace) as conn:
             # Serialize the idempotency key even across different policies.
             conn.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))',(str(p.workspace)+':'+body.idempotency_key,))
@@ -240,10 +250,11 @@ def create_app(database: Database, verifier: TokenVerifier, *, system_workspace:
             VALUES(%s,%s,%s,%s,%s,%s,%s,clock_timestamp()+%s*interval '1 second','pending',%s) RETURNING *""",(p.workspace,uuid4(),body.policy,period,body.units,body.ttl_seconds,body.idempotency_key,body.ttl_seconds,capacity-body.units))
             return envelope(row,capacity-body.units)
 
-    def finish(id, actual, release, p):
+    def finish(id, actual, release, p, composite=False):
         with database.transaction(p.workspace) as conn:
             row=one(conn,'SELECT * FROM data_reservations WHERE id=%s',(id,))
-            if row is None:
+            # A composite leg is finalized only through its actor-bound admission.
+            if row is None or (not composite and row['idempotency_key'].startswith(SERVICE_LEG_PREFIX)):
                 raise HTTPException(404,'Reservation not found')
             policy=policy_lock(conn,row['policy'])
             row=expire(conn,row)
@@ -270,5 +281,7 @@ def create_app(database: Database, verifier: TokenVerifier, *, system_workspace:
         return finish(id,0,True,p)
 
     from .service_admissions import register_service_admissions
-    register_service_admissions(app, database, verifier, reserve, finish, system_workspace)
+    register_service_admissions(app, database, verifier, reserve,
+                                lambda id, actual, release, p: finish(id, actual, release, p, composite=True),
+                                system_workspace)
     return app

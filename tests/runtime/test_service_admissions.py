@@ -275,3 +275,24 @@ def test_composite_reserve_public_status_is_reserved_for_new_and_replay(service)
     assert replay.status_code==200
     assert replay.json()['status']=='reserved'
     assert replay.json()==created.json()
+
+
+def test_ordinary_quota_routes_cannot_touch_composite_legs(service):
+    # Ordinary quotas:settle callers in either workspace must not finalize an
+    # actor-bound admission's legs, nor pre-create one under its reserved keys.
+    c,pair,test,headers,system,tenant,*_=service
+    first=admission(c,pair()).json()
+    with psycopg.connect(test.admin_dsn) as conn:
+        legs=conn.execute('SELECT global_reservation_id,tenant_reservation_id FROM data_service_admissions').fetchone()
+    assert legs is not None
+    for workspace,leg in ((system,legs[0]),(tenant,legs[1])):
+        owner=headers(workspace,'quotas:settle quotas:reserve')
+        base='/v1/reservations/'+str(leg)
+        assert c.post(base+'/settle',headers=owner,json={'actual_units':0}).status_code==404
+        assert c.post(base+'/release',headers=owner,json={}).status_code==404
+    assert reserve(c,headers(tenant),key='service:tenant:'+str(uuid4()),policy='tenant').status_code==422
+    with psycopg.connect(test.admin_dsn) as conn:
+        assert conn.execute("SELECT count(*) FROM data_reservations WHERE status<>'pending'").fetchone()==(0,)
+    # The actor-bound path still finalizes both legs.
+    result=c.post('/v1/service/admissions/'+first['id']+'/settle',headers=pair(),json={'actual_units':2})
+    assert result.status_code==200 and result.json()['status']=='settled'
