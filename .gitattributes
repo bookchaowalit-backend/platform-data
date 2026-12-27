@@ -1,0 +1,2 @@
+# Replay fixtures are compared by sha256: never rewrite their line endings.
+fixtures/replay/**/*.jsonl text eol=lf

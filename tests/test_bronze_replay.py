@@ -45,7 +45,7 @@ def rebuild_bronze(root: Path, manifest: dict[str, Any]) -> bytes:
     if sha256_bytes(raw) != landing["sha256"]:
         raise ValueError("landing bytes do not match the manifest sha256")
     lines = []
-    for line in raw.decode("utf-8").splitlines():
+    for line in raw.splitlines():  # bytes: splits on CR/LF only, never on U+2028 inside a string
         record = json.loads(line)
         record_id = record[manifest["record_id_field"]]
         row = {
