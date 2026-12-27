@@ -1,6 +1,6 @@
 # 15 — CI/CD pipeline
 
-Status: **done** — workflow เดียว `Check` (`.github/workflows/check.yml`), GitHub-hosted (repo public). CD ไม่ได้อยู่ใน workflow
+Status: **done** — workflow หลัก `Check` (`.github/workflows/check.yml`, ในแผนภาพ) และ `CI` (`.github/workflows/ci.yml`: รัน `bash scripts/check.sh` บน Python 3.12 เมื่อ push หรือ pull_request เข้า `main`), GitHub-hosted (repo public). CD ไม่ได้อยู่ใน workflow
 
 ```mermaid
 flowchart TD
