@@ -1,0 +1,26 @@
+{
+  "description": "Synthetic replay fixture. Bronze is canonical JSON Lines here, not the live Parquet part.",
+  "landing": {
+    "object_key": "landing/source=example-sensor/batch_id=batch-0001/payload.jsonl",
+    "sha256": "b38048b42fdcbaf1c72c1e2a2ce3a653358a920c1a04c0b60d6702b26a4555ca"
+  },
+  "record_id_field": "record_id",
+  "event_time_field": "observed_at",
+  "envelope": {
+    "source": "example-sensor",
+    "domain": "example",
+    "dataset": "sensor_readings",
+    "schema_version": "1",
+    "received_at": "2026-01-01T00:15:00Z",
+    "content_type": "application/x-ndjson",
+    "metadata_json": "{}",
+    "ingest_run_id": "run-0001",
+    "privacy_class": "public",
+    "retention_class": "operational"
+  },
+  "bronze": {
+    "object_key": "bronze/domain=example/dataset=sensor_readings/schema_version=1/ingest_date=2026-01-01/source=example-sensor/part-batch-0001.jsonl",
+    "sha256": "518f9aa1f28d1240952953ecc6b730c2c4003cef46963ccedb74f078c5e18ebf",
+    "row_count": 3
+  }
+}
