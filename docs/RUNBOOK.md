@@ -34,10 +34,10 @@
 
    ```bash
    RELEASE_DIR="$(mktemp -d)"
-   mkdir "$RELEASE_DIR/migrate" "$RELEASE_DIR/deploy"
-   git archive --output="$RELEASE_DIR/release.tar" "$RELEASE_SHA"
-   tar -xf "$RELEASE_DIR/release.tar" -C "$RELEASE_DIR/migrate"
-   tar -xf "$RELEASE_DIR/release.tar" -C "$RELEASE_DIR/deploy"
+   mkdir "$RELEASE_DIR/migrate" "$RELEASE_DIR/deploy" &&
+     git archive --output="$RELEASE_DIR/release.tar" "$RELEASE_SHA" &&
+     tar -xf "$RELEASE_DIR/release.tar" -C "$RELEASE_DIR/migrate" &&
+     tar -xf "$RELEASE_DIR/release.tar" -C "$RELEASE_DIR/deploy"
    ```
 
    ใช้ `migrate` รัน migration และใช้ `deploy` ปล่อย ทั้งคู่มาจากไฟล์เดียวกัน migration ที่ apply จึงตรงกับรุ่นที่ปล่อย
@@ -71,8 +71,7 @@
    (ใช้ SHA แทนชื่อ `main` ที่ ADR-0004 บันทึกไว้ เพราะ `main` อาจเลื่อนไปแล้วหลังดูผล CI):
 
    ```bash
-   cd "$RELEASE_DIR/deploy"
-   railway up --ci
+   (cd "$RELEASE_DIR/deploy" && railway up --ci)
    ```
 
 7. จด ID ของ deployment ใหม่คู่กับ `RELEASE_SHA` และเวลา เก็บไว้เป็นจุดย้อนกลับของครั้งถัดไป
@@ -175,11 +174,13 @@
    ```
 
    ในรุ่นที่จะกลับไป ให้แตกไฟล์ของ SHA นั้นลงโฟลเดอร์ว่างด้วย `git archive` แบบเดียวกับ[ปล่อย](#ปล่อย)ข้อ 3
-   (ไม่ใช่ checkout ในโฟลเดอร์ทำงาน) แล้วรันในโฟลเดอร์นั้น:
+   (ไม่ใช่ checkout ในโฟลเดอร์ทำงาน) แล้วรันจาก repo โดยให้ `CHECK_DIR` เป็นโฟลเดอร์นั้น
+   (ถ้ามาจาก[ปล่อย](#ปล่อย)ข้อ 5 คือ `$RELEASE_DIR/migrate`) คำสั่ง git ในข้อถัดไปต้องรันใน repo เพราะโฟลเดอร์ที่แตกไฟล์ไม่มีประวัติ git:
 
    ```bash
-   uv sync --frozen --all-extras
-   .venv/bin/python -c "from platform_data.migrations import MIGRATIONS; [print(m.version, m.checksum) for m in MIGRATIONS]"
+   (cd "${CHECK_DIR:?}" &&
+     uv sync --frozen --all-extras &&
+     .venv/bin/python -c "from platform_data.migrations import MIGRATIONS; [print(m.version, m.checksum) for m in MIGRATIONS]")
    ```
 
    - version และ checksum ตรงกันทุกแถว ไม่ขาดไม่เกิน: ย้อนได้โดยไม่ต้องแตะฐานข้อมูล
@@ -258,9 +259,9 @@ service ไม่รัน migration ตอนเริ่ม ต้องสั
 ให้ `DATABASE_URL` เป็นของ DDL role เฉพาะคำสั่ง `migrate`:
 
 ```bash
-cd "$RELEASE_DIR/migrate"
-uv sync --frozen --all-extras
-.venv/bin/python -m platform_data migrate
+(cd "$RELEASE_DIR/migrate" &&
+  uv sync --frozen --all-extras &&
+  .venv/bin/python -m platform_data migrate)
 ```
 
 สำเร็จจะพิมพ์ `applied N data migrations` (N เป็น 0 ได้ถ้าไม่มีอะไรใหม่)
