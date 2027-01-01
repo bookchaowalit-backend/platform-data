@@ -33,8 +33,8 @@
 3. เตรียมไฟล์จาก `RELEASE_SHA` ก่อนแตะฐานข้อมูล รันใน repo:
 
    ```bash
-   RELEASE_DIR="$(mktemp -d)"
-   mkdir "$RELEASE_DIR/migrate" "$RELEASE_DIR/deploy" &&
+   RELEASE_DIR="$(mktemp -d)" &&
+     mkdir "$RELEASE_DIR/migrate" "$RELEASE_DIR/deploy" &&
      git archive --output="$RELEASE_DIR/release.tar" "$RELEASE_SHA" &&
      tar -xf "$RELEASE_DIR/release.tar" -C "$RELEASE_DIR/migrate" &&
      tar -xf "$RELEASE_DIR/release.tar" -C "$RELEASE_DIR/deploy"
@@ -66,7 +66,7 @@
    ยกเว้นเมื่อมาจาก[ทาง B](#ทาง-b-revert-บน-main-แล้วปล่อยใหม่) ของการย้อนกลับ: ไม่มีทางเรียกก็ปล่อยต่อได้
    แต่ต้องหยุดรับ admission ไว้จนกว่าส่วนที่ 2 จะผ่าน เงื่อนไขอื่นในข้อนี้ยังใช้ครบ
 5. เทียบ migration ของ `RELEASE_SHA` กับฐานข้อมูลเป้าหมาย ด้วยวิธีใน[ก่อนย้อน](#ก่อนย้อน)ข้อ 1 โดยใช้โฟลเดอร์ `migrate`
-   ถ้ารุ่นนี้มีรายการที่ฐานข้อมูลยังไม่มี ทำหัวข้อ [Migration](#migration) ให้จบก่อน
+   ถ้ารุ่นนี้มีรายการที่ฐานข้อมูลยังไม่มี ทำหัวข้อ [Migration](#migration) จนให้สิทธิ์ runtime role เสร็จ แล้วกลับมาทำข้อ 6
 6. ดูซ้ำว่าตัวแปรที่จะใช้และเป้าหมายของ CLI ยังเหมือนที่ตรวจในข้อ 4 แล้วปล่อยจากโฟลเดอร์ `deploy`
    (ใช้ SHA แทนชื่อ `main` ที่ ADR-0004 บันทึกไว้ เพราะ `main` อาจเลื่อนไปแล้วหลังดูผล CI):
 
@@ -279,7 +279,7 @@ service ไม่รัน migration ตอนเริ่ม ต้องสั
 
 1. รัน migrate
 2. ให้สิทธิ์ runtime role กับตารางใหม่ ตาม [runtime.md](runtime.md)
-3. ปล่อยรุ่นใหม่ทันที ตาม[ปล่อย](#ปล่อย)ข้อ 6
+3. กลับไปทำ[ปล่อย](#ปล่อย)ข้อ 6 ทันที ซึ่งเป็นจุดเดียวที่สั่งปล่อย (ปล่อยครั้งเดียว)
 
 ระหว่างข้อ 1 ถึง 3 รุ่นเก่าจะตอบ `/readyz` 503 เพราะประวัติในฐานข้อมูลมีมากกว่าที่มันรู้จัก
 และอาจมีการแจ้งเตือน uptime นี่เป็นผลที่คาดไว้
