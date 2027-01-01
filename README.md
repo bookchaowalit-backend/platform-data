@@ -56,7 +56,8 @@ no registry state is read by the runtime.
 
 See [API and runbook](docs/runtime.md) for installation, migration, exact
 quota semantics and the local evidence record. [Contract surface](docs/CONTRACT-SURFACE.md)
-retains the lake compatibility interfaces.
+retains the lake compatibility interfaces. [Release and rollback runbook](docs/RUNBOOK.md)
+covers deploying, post-deploy checks, going back to the previous version and logs (in Thai).
 
 ## Migration gate
 
