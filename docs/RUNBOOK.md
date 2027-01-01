@@ -25,8 +25,8 @@
 1. เลือก commit บน `main` ที่จะปล่อยหนึ่งตัว แล้วใช้ SHA เต็มตัวเดียวกันนี้ทุกขั้น ทั้งดูผล CI, รัน migration
    และทำไฟล์ปล่อย (เรียกว่า `RELEASE_SHA`) workflow `Check` กับ `CI` ของ SHA นี้ต้องผ่านทั้งคู่
    ตรวจซ้ำในเครื่องได้ด้วย `bash scripts/check.sh` (ไม่รวมเทสต์ที่ใช้ PostgreSQL ซึ่งรันใน `Check`)
-2. จด `RELEASE_SHA`, เวลา และ deployment ที่ใช้อยู่ใน Railway ไว้เป็นจุดย้อนกลับ
-   ต้องจดเอง เพราะ deployment จาก CLI ไม่มี commit SHA ติดไป
+2. จดจุดย้อนกลับ คือ ID ของ deployment ที่ใช้อยู่ คู่กับ SHA ที่ deployment **นั้น**รัน (ไม่ใช่ `RELEASE_SHA`)
+   หา SHA จากบันทึกการปล่อยครั้งก่อน ถ้าไม่มีให้เขียนว่าไม่ทราบ ต้องจดเอง เพราะ deployment จาก CLI ไม่มี commit SHA ติดไป
    ([22-dora.md](diagrams/22-dora.md))
 3. เทียบ migration ของ `RELEASE_SHA` กับฐานข้อมูลจริง ด้วยวิธีใน[ก่อนย้อน](#ก่อนย้อน)ข้อ 1
    ถ้ารุ่นนี้มีรายการที่ฐานข้อมูลยังไม่มี ทำหัวข้อ [Migration](#migration) ให้จบก่อน
@@ -35,13 +35,17 @@
    ระบุ SHA แทนชื่อ `main` ที่ ADR-0004 บันทึกไว้ เพราะ `main` อาจเลื่อนไปแล้วหลังดูผล CI
 
    ```text
-   git archive "$RELEASE_SHA"   → แตกไฟล์ลงโฟลเดอร์ว่าง
-   railway up --ci              → รันในโฟลเดอร์นั้น
+   git archive "$RELEASE_SHA"                 → แตกไฟล์ลงโฟลเดอร์ว่าง
+   railway up --ci --environment production   → รันในโฟลเดอร์นั้น
    ```
 
-   repo บันทึกไว้แค่สองคำสั่งนี้ ไม่มีวิธีแตกไฟล์และวิธีผูกโฟลเดอร์กับ project/service
-   **[ยังไม่ได้พิสูจน์]** จึงต้องดูให้แน่ว่า CLI ชี้ไปที่ `platform-data` / `data-api` ก่อนรัน
-6. ทำ[ตรวจหลังปล่อย](#ตรวจหลังปล่อย)ทันที
+   repo บันทึกไว้แค่ `git archive main` กับ `railway up --ci` ไม่มีวิธีแตกไฟล์และวิธีผูกโฟลเดอร์กับ project/service
+   **[ยังไม่ได้พิสูจน์]** ก่อนรันต้องดูให้แน่ว่าเป้าหมายคือ project `platform-data`, service `data-api`
+   และ environment `production` โดยระบุ environment ในคำสั่งให้ชัดด้วย `--environment production`
+   อย่าพึ่งค่าที่ CLI จำไว้ ตัวเลือกนี้มาจาก[เอกสาร Railway CLI](https://docs.railway.com/cli/up)
+   ไม่ได้อยู่ในบันทึกของ repo จึงให้ยืนยันกับ `railway up --help` ของรุ่นที่ใช้ก่อน
+6. จด ID ของ deployment ใหม่คู่กับ `RELEASE_SHA` และเวลา เก็บไว้เป็นจุดย้อนกลับของครั้งถัดไป
+7. ทำ[ตรวจหลังปล่อย](#ตรวจหลังปล่อย)ทันที และดูว่า deployment ที่ใช้งานอยู่ใน `production` คือ ID ที่เพิ่งจด
 
 `Dockerfile` รัน `python -m platform_data serve` ด้วย UID 65532 ที่ port 8080 และไม่รัน migration
 แต่บันทึกของ Railway ระบุ builder เป็น `RAILPACK` จึงยังไม่รู้ว่าของจริงสร้างจาก `Dockerfile` หรือไม่
@@ -69,16 +73,17 @@
 |---|---|---|
 | `GET /healthz` | 200 `{"status":"ok"}` | process ตอบได้ ไม่ได้ตรวจฐานข้อมูล |
 | `GET /readyz` | 200 `{"status":"ready"}` | ต่อฐานข้อมูลได้, migration ตรงกับโค้ดทุกรายการ, runtime role มีสิทธิ์ครบทั้งเจ็ดตาราง |
-| `GET /metrics` | 401 (หรือ 403 เมื่อ `GATEWAY_ASSERTION_MODE` เป็น `enforce`) | ไม่เปิดให้คนทั่วไปอ่าน ต้องมี scope `metrics:read` |
+| `GET /metrics` | 401 (หรือ 403 เมื่อ `GATEWAY_ASSERTION_MODE` เป็น `enforce`) | คนนอกอ่านไม่ได้ แต่ 403 จาก gateway ไม่ได้พิสูจน์ว่า route ยังตรวจ scope ต้องดูส่วนที่ 2 ด้วย |
 
 **ส่วนที่ 2: เรียกด้วย token จริง**
 
 ส่วนที่ 1 ผ่านได้แม้ `JWT_ISSUER`, `JWT_AUDIENCE` หรือ `JWT_JWKS_URL` ผิด จึงต้องเรียก route ที่อ่านอย่างเดียว
-ผ่าน gateway ตามทางปกติ ด้วย workspace JWT ที่มี scope `documents:read`:
+ผ่าน gateway ตามทางปกติ ด้วย workspace JWT ที่มี scope `documents:read` และ**ไม่มี** `metrics:read`:
 
 | เรียก | ต้องได้ | ถ้าไม่ได้ |
 |---|---|---|
 | `GET /v1/documents?q=healthcheck&limit=1` | 200 และมี `items`, `limit`, `offset` (`items` ว่างได้) | 401 คือ token หรือค่า JWT ไม่ตรง, 403 `forbidden` คือ scope ไม่พอ, 403 `gateway_required` คือคำขอไม่ได้ผ่าน gateway หรือ key ไม่ตรง |
+| `GET /metrics` | 403 `{"detail":"forbidden"}` จากตัว service | 200 คือ route เลิกตรวจ scope แล้ว ให้ถือว่าไม่ผ่าน, 403 `gateway_required` ยังสรุปไม่ได้ |
 
 ใช้ workspace สำหรับทดสอบ เพราะคำตอบมีเนื้อหาเอกสาร และอย่าบันทึก token หรือคำตอบลง log หรือ PR
 ที่อยู่ของ gateway และวิธีขอ token ไม่อยู่ใน repo นี้ **[ยังไม่ได้พิสูจน์]** ถ้ายังเรียกไม่ได้
@@ -129,11 +134,11 @@
    - ต่างกันแม้แถวเดียว: หยุด แล้วอ่าน[ย้อนข้าม migration](#ย้อนข้าม-migration)
 2. หยุดรับ admission ใหม่ และปิด consumer adapter ก่อน ตามกฎใน [runtime.md](runtime.md)
    ("Staged rollback and reconciliation") repo นี้ไม่มีสวิตช์สำหรับขั้นนี้ ต้องทำที่ฝั่งผู้เรียก
-3. ถ้ารุ่นที่จะกลับไปไม่มี commit `869305b` ห้ามเปิด Sentry ในรุ่นนั้น
-   เพราะตัวกรองรุ่นก่อนหน้าอาจส่งข้อความใน exception ซึ่งมีข้อมูลส่วนตัวหรือความลับออกไป
-   ([ADR-0005](diagrams/08-adr/ADR-0005-sentry-no-free-text.md)) ให้เลือกรุ่นที่มี commit นี้
-   หรือเอา `SENTRY_DSN` ออกจาก service **ก่อน**ย้อน และดูให้แน่ว่า deployment ที่กู้กลับมาไม่ได้ใช้ค่าเดิม
-   เมื่อขึ้นแล้วต้องไม่มีบรรทัด `sentry: enabled for ...` ใน log
+3. รุ่นที่จะกลับไปต้องมี commit `869305b` ถ้าไม่มี ห้ามใช้ทาง A ให้เลือกรุ่นอื่นหรือใช้ทาง B
+   โดยไม่ revert `869305b` เพราะตัวกรองก่อนหน้านั้นอาจส่งข้อความใน exception ซึ่งมีข้อมูลส่วนตัว
+   หรือความลับไปที่ Sentry ([ADR-0005](diagrams/08-adr/ADR-0005-sentry-no-free-text.md))
+   การลบ `SENTRY_DSN` จาก service ก่อนย้อนไม่พอ เพราะ rollback อาจนำตัวแปรชุดเก่ากลับมาด้วย
+   ถ้าไม่รู้ SHA ของ deployment นั้น ให้ถือว่าไม่มี commit นี้
 4. ดูว่ารุ่นเก่าขาดการป้องกันอะไรไป:
 
    | ย้อนไปก่อน commit | สิ่งที่หายไป |
@@ -151,11 +156,15 @@
 
 1. ใน Railway เปิด service `data-api` แล้วเลือก deployment ที่จดไว้ตอนปล่อย
 2. สั่ง rollback ไปที่ deployment นั้น ถ้าไม่มีให้เลือก ใช้ทาง B
-3. ตรวจตัวแปรของ service แล้วทำ[ตรวจหลังปล่อย](#ตรวจหลังปล่อย)
+3. ตรวจตัวแปรที่ deployment นั้นใช้จริงให้ครบตาม[ตัวแปรของ service](#ตัวแปรของ-service) แล้วทำ[ตรวจหลังปล่อย](#ตรวจหลังปล่อย)
 
 หลักฐานที่มีคือ Railway API ตอบ `canRollback: true` ให้ deployment ช่วงหลัง
 ([14-backup-dr.md](diagrams/14-backup-dr.md)) ส่วนชื่อปุ่ม, ระยะเวลาที่เก็บรุ่นเก่า
 และผลต่อตัวแปร **[ยังไม่ได้พิสูจน์]** ฐานข้อมูลไม่ย้อนตาม
+
+เรื่องตัวแปร ให้คิดไว้ก่อนว่าจะกลับเป็นชุดของ deployment เก่า ตาม
+[เอกสาร Railway](https://docs.railway.com/deployments/deployment-actions#rollback) ที่ผู้ตรวจอ้างถึง
+ส่วน [21-incident-response.md](diagrams/21-incident-response.md) เขียนไว้ตรงข้าม จึงต้องดูค่าจริงทุกครั้ง
 
 ### ทาง B: revert บน `main` แล้วปล่อยใหม่
 
@@ -170,8 +179,16 @@
 ### หลังย้อน
 
 - [ตรวจหลังปล่อย](#ตรวจหลังปล่อย)ต้องผ่านทั้งสองส่วน
-  (`/metrics` อาจไม่ได้ 401 ถ้าย้อนไปก่อน `f91b7f2`)
-- เทียบรายการ pending/expired กับบันทึกของ provider ก่อนคืนยอดใด ๆ แล้วจึงเปิดรับ admission อีกครั้ง
+  (ยกเว้น `/metrics` ซึ่งไม่ตรวจ token ในรุ่นก่อน `f91b7f2`)
+- เทียบรายการ pending/expired กับบันทึกของ provider ก่อนคืนยอดใด ๆ
+- ก่อนเปิดรับ admission อีกครั้ง ถ้าระบบใช้ service admission:
+  1. `PLATFORM_SYSTEM_WORKSPACE_ID` ต้องมีและเป็นค่าที่ผู้เรียกใช้อยู่ ถ้าไม่มี service ยังขึ้นและ `/readyz` ผ่าน
+     แต่ admission ตอบ 503
+  2. ให้ผู้เรียกตัวจริงส่ง `POST /v1/service/admissions` หนึ่งรายการใน workspace ทดสอบ
+     ใช้หน่วยน้อยที่สุดและ `idempotency_key` ใหม่ ต้องได้ 200 และ `status` เป็น `reserved`
+  3. ปิดรายการนั้นด้วย `POST /v1/service/admissions/{id}/release` ก่อนหมดอายุ ต้องได้ `released`
+     โดยไม่เรียก provider การทดสอบนี้เขียนข้อมูลจริงและกันโควตาไว้ชั่วคราว
+  4. ผ่านครบแล้วจึงเปิดรับงานจริง
 - จดว่าย้อนจากรุ่นไหนไปรุ่นไหน เวลาใด และเพราะอะไร (repo ยังไม่มีที่เก็บบันทึกเหตุการณ์)
 
 ## Migration
