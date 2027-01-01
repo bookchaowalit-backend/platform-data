@@ -12,8 +12,8 @@
 
 | อาการ | ไปที่ |
 |---|---|
-| เพิ่งปล่อยแล้วพัง และรุ่นใหม่ไม่ได้เพิ่ม migration | [ย้อนกลับ](#ย้อนกลับ-rollback) |
-| เพิ่งปล่อยแล้วพัง และรุ่นใหม่เพิ่ม migration | [Migration](#migration) ก่อน อย่าเพิ่งย้อน |
+| เพิ่งปล่อยแล้วพัง และไม่ได้รัน migration เพิ่ม | [ย้อนกลับ](#ย้อนกลับ-rollback) |
+| เพิ่งปล่อยแล้วพัง และรัน migration ใหม่ไปแล้ว | [Migration](#migration) ก่อน อย่าเพิ่งย้อน |
 | `/healthz` 200 แต่ `/readyz` 503 | [เมื่อ readyz เป็น 503](#เมื่อ-readyz-เป็น-503) |
 | process ไม่ขึ้น | [ดู log](#ดู-log) |
 | 401 ทุก route, 429 จาก debt, admission ค้าง | [21-incident-response.md](diagrams/21-incident-response.md) |
@@ -22,19 +22,21 @@
 
 ปล่อยด้วยมือจาก CLI ไม่มี workflow ไหนปล่อยให้ และ CI ไม่ได้กั้นการปล่อย ผู้ปล่อยจึงต้องดูผล CI เอง
 
-1. งานอยู่บน `main` แล้ว และ workflow `Check` กับ `CI` ของ commit นั้นผ่านทั้งคู่
+1. เลือก commit บน `main` ที่จะปล่อยหนึ่งตัว แล้วใช้ SHA เต็มตัวเดียวกันนี้ทุกขั้น ทั้งดูผล CI, รัน migration
+   และทำไฟล์ปล่อย (เรียกว่า `RELEASE_SHA`) workflow `Check` กับ `CI` ของ SHA นี้ต้องผ่านทั้งคู่
    ตรวจซ้ำในเครื่องได้ด้วย `bash scripts/check.sh` (ไม่รวมเทสต์ที่ใช้ PostgreSQL ซึ่งรันใน `Check`)
-2. จด commit SHA, เวลา และ deployment ที่ใช้อยู่ใน Railway ไว้เป็นจุดย้อนกลับ
+2. จด `RELEASE_SHA`, เวลา และ deployment ที่ใช้อยู่ใน Railway ไว้เป็นจุดย้อนกลับ
    ต้องจดเอง เพราะ deployment จาก CLI ไม่มี commit SHA ติดไป
    ([22-dora.md](diagrams/22-dora.md))
-3. ดูว่า `src/platform_data/migrations.py` เปลี่ยนจากรุ่นที่ใช้อยู่หรือไม่
-   ถ้าเปลี่ยน ทำหัวข้อ [Migration](#migration) ให้จบก่อน
+3. เทียบ migration ของ `RELEASE_SHA` กับฐานข้อมูลจริง ด้วยวิธีใน[ก่อนย้อน](#ก่อนย้อน)ข้อ 1
+   ถ้ารุ่นนี้มีรายการที่ฐานข้อมูลยังไม่มี ทำหัวข้อ [Migration](#migration) ให้จบก่อน
 4. ตรวจว่า service มีตัวแปรครบ (ดู[ตัวแปร](#ตัวแปรของ-service))
-5. ปล่อยจากไฟล์ที่ได้จาก `git archive main` ไม่ใช่จากโฟลเดอร์ทำงาน เพื่อไม่ให้ไฟล์ที่ยังไม่ commit ติดไป
+5. ปล่อยจากไฟล์ที่ได้จาก `git archive` ไม่ใช่จากโฟลเดอร์ทำงาน เพื่อไม่ให้ไฟล์ที่ยังไม่ commit ติดไป
+   ระบุ SHA แทนชื่อ `main` ที่ ADR-0004 บันทึกไว้ เพราะ `main` อาจเลื่อนไปแล้วหลังดูผล CI
 
    ```text
-   git archive main    → แตกไฟล์ลงโฟลเดอร์ว่าง
-   railway up --ci     → รันในโฟลเดอร์นั้น
+   git archive "$RELEASE_SHA"   → แตกไฟล์ลงโฟลเดอร์ว่าง
+   railway up --ci              → รันในโฟลเดอร์นั้น
    ```
 
    repo บันทึกไว้แค่สองคำสั่งนี้ ไม่มีวิธีแตกไฟล์และวิธีผูกโฟลเดอร์กับ project/service
@@ -59,7 +61,9 @@
 
 ## ตรวจหลังปล่อย
 
-โดเมนของ service อยู่ใน ADR-0004 ทุกข้อในตารางเรียกได้โดยไม่ต้องมี token
+โดเมนของ service อยู่ใน ADR-0004 ต้องผ่านทั้งสองส่วน
+
+**ส่วนที่ 1: เรียกโดยไม่มี token**
 
 | เรียก | ต้องได้ | บอกอะไร |
 |---|---|---|
@@ -67,10 +71,25 @@
 | `GET /readyz` | 200 `{"status":"ready"}` | ต่อฐานข้อมูลได้, migration ตรงกับโค้ดทุกรายการ, runtime role มีสิทธิ์ครบทั้งเจ็ดตาราง |
 | `GET /metrics` | 401 (หรือ 403 เมื่อ `GATEWAY_ASSERTION_MODE` เป็น `enforce`) | ไม่เปิดให้คนทั่วไปอ่าน ต้องมี scope `metrics:read` |
 
+**ส่วนที่ 2: เรียกด้วย token จริง**
+
+ส่วนที่ 1 ผ่านได้แม้ `JWT_ISSUER`, `JWT_AUDIENCE` หรือ `JWT_JWKS_URL` ผิด จึงต้องเรียก route ที่อ่านอย่างเดียว
+ผ่าน gateway ตามทางปกติ ด้วย workspace JWT ที่มี scope `documents:read`:
+
+| เรียก | ต้องได้ | ถ้าไม่ได้ |
+|---|---|---|
+| `GET /v1/documents?q=healthcheck&limit=1` | 200 และมี `items`, `limit`, `offset` (`items` ว่างได้) | 401 คือ token หรือค่า JWT ไม่ตรง, 403 `forbidden` คือ scope ไม่พอ, 403 `gateway_required` คือคำขอไม่ได้ผ่าน gateway หรือ key ไม่ตรง |
+
+ใช้ workspace สำหรับทดสอบ เพราะคำตอบมีเนื้อหาเอกสาร และอย่าบันทึก token หรือคำตอบลง log หรือ PR
+ที่อยู่ของ gateway และวิธีขอ token ไม่อยู่ใน repo นี้ **[ยังไม่ได้พิสูจน์]** ถ้ายังเรียกไม่ได้
+ให้ถือว่าการปล่อยยังตรวจไม่ครบ
+
+**อ่านผล**
+
 - service และฐานข้อมูลหลับเมื่อไม่มีคนใช้ ครั้งแรกจึงช้าได้ (รอ connection ได้ถึง 20 วินาที)
   ถ้า `/readyz` ได้ 503 ครั้งแรก ให้เรียกซ้ำก่อนสรุปว่าพัง
 - Railway ไม่มี healthcheck path ตามบันทึก 2026-11-03 สถานะ SUCCESS จึงไม่ได้แปลว่า `/readyz` ผ่าน ต้องเรียกเอง
-- `/readyz` ไม่ได้ตรวจ JWT, gateway หรือ quota policy และไม่มี endpoint ไหนบอก commit ที่รันอยู่
+- ทั้งสองส่วนไม่ได้ตรวจ quota policy หรือ service admission และไม่มี endpoint ไหนบอก commit ที่รันอยู่
 - ถ้าตัวใดไม่ผ่านหลังเรียกซ้ำ ให้ดู log แล้วตัดสินใจย้อนกลับ
 
 ### เมื่อ readyz เป็น 503
@@ -91,12 +110,31 @@
 
 ### ก่อนย้อน
 
-1. เทียบ `src/platform_data/migrations.py` ของรุ่นที่จะกลับไปกับรุ่นที่รันอยู่
-   - เหมือนกัน: ย้อนได้โดยไม่ต้องแตะฐานข้อมูล
-   - ต่างกัน: หยุด แล้วอ่าน[ย้อนข้าม migration](#ย้อนข้าม-migration)
+1. เทียบ migration ของรุ่นที่จะกลับไปกับ**ประวัติในฐานข้อมูลจริง** อย่าเทียบแค่กับรุ่นที่รันอยู่
+   เพราะ migration อาจรันไปแล้วก่อนการปล่อยที่ล้มเหลว
+
+   ในฐานข้อมูล:
+
+   ```sql
+   SELECT version, checksum FROM platform_schema_migrations WHERE namespace = 'data' ORDER BY version;
+   ```
+
+   ในรุ่นที่จะกลับไป (checkout SHA นั้น แล้ว `uv sync --frozen --all-extras`):
+
+   ```bash
+   .venv/bin/python -c "from platform_data.migrations import MIGRATIONS; [print(m.version, m.checksum) for m in MIGRATIONS]"
+   ```
+
+   - version และ checksum ตรงกันทุกแถว ไม่ขาดไม่เกิน: ย้อนได้โดยไม่ต้องแตะฐานข้อมูล
+   - ต่างกันแม้แถวเดียว: หยุด แล้วอ่าน[ย้อนข้าม migration](#ย้อนข้าม-migration)
 2. หยุดรับ admission ใหม่ และปิด consumer adapter ก่อน ตามกฎใน [runtime.md](runtime.md)
    ("Staged rollback and reconciliation") repo นี้ไม่มีสวิตช์สำหรับขั้นนี้ ต้องทำที่ฝั่งผู้เรียก
-3. ดูว่ารุ่นเก่าขาดการป้องกันอะไรไป:
+3. ถ้ารุ่นที่จะกลับไปไม่มี commit `869305b` ห้ามเปิด Sentry ในรุ่นนั้น
+   เพราะตัวกรองรุ่นก่อนหน้าอาจส่งข้อความใน exception ซึ่งมีข้อมูลส่วนตัวหรือความลับออกไป
+   ([ADR-0005](diagrams/08-adr/ADR-0005-sentry-no-free-text.md)) ให้เลือกรุ่นที่มี commit นี้
+   หรือเอา `SENTRY_DSN` ออกจาก service **ก่อน**ย้อน และดูให้แน่ว่า deployment ที่กู้กลับมาไม่ได้ใช้ค่าเดิม
+   เมื่อขึ้นแล้วต้องไม่มีบรรทัด `sentry: enabled for ...` ใน log
+4. ดูว่ารุ่นเก่าขาดการป้องกันอะไรไป:
 
    | ย้อนไปก่อน commit | สิ่งที่หายไป |
    |---|---|
@@ -105,7 +143,7 @@
    | `c74bbf3` | การตรวจ gateway ทั้งหมด แม้ยังตั้ง `GATEWAY_ASSERTION_MODE` ไว้ |
 
 ตั้งแต่ `f2ce348` (commit ที่[อนุมานว่า](diagrams/22-dora.md)ปล่อยครั้งแรก) ถึง `6777b1d`
-ไฟล์ `migrations.py` ไม่เปลี่ยนเลย การย้อนภายในช่วงนี้จึงไม่ข้าม migration
+ไฟล์ `migrations.py` ไม่เปลี่ยนเลย แต่ยังต้องเทียบกับฐานข้อมูลจริงตามข้อ 1 ทุกครั้ง
 
 ### ทาง A: กลับไป deployment ก่อนหน้าใน Railway
 
@@ -131,17 +169,18 @@
 
 ### หลังย้อน
 
-- `/healthz` และ `/readyz` ต้องได้ 200
+- [ตรวจหลังปล่อย](#ตรวจหลังปล่อย)ต้องผ่านทั้งสองส่วน
+  (`/metrics` อาจไม่ได้ 401 ถ้าย้อนไปก่อน `f91b7f2`)
 - เทียบรายการ pending/expired กับบันทึกของ provider ก่อนคืนยอดใด ๆ แล้วจึงเปิดรับ admission อีกครั้ง
 - จดว่าย้อนจากรุ่นไหนไปรุ่นไหน เวลาใด และเพราะอะไร (repo ยังไม่มีที่เก็บบันทึกเหตุการณ์)
 
 ## Migration
 
-service ไม่รัน migration ตอนเริ่ม ต้องสั่งแยกจากรุ่นที่กำลังจะปล่อย หลังติดตั้งด้วย
-`uv sync --frozen --all-extras` โดยให้ `DATABASE_URL` เป็นของ DDL role เฉพาะคำสั่งนี้:
+service ไม่รัน migration ตอนเริ่ม ต้องสั่งแยก โดย checkout `RELEASE_SHA` ตัวเดียวกับที่จะปล่อย
+แล้วติดตั้งด้วย `uv sync --frozen --all-extras` ซึ่งลงไว้ใน `.venv` จึงต้องเรียก Python จากในนั้น ให้ `DATABASE_URL` เป็นของ DDL role เฉพาะคำสั่งนี้:
 
 ```bash
-python -m platform_data migrate
+.venv/bin/python -m platform_data migrate
 ```
 
 สำเร็จจะพิมพ์ `applied N data migrations` (N เป็น 0 ได้ถ้าไม่มีอะไรใหม่)
@@ -195,6 +234,7 @@ lock ที่ค้าง (รอได้ 10 วินาที) และป�
 | การย้อนกลับทั้งทาง A และ B | ซ้อมหนึ่งครั้ง แล้วจดขั้นตอน, เวลาที่ใช้ และผลต่อตัวแปร |
 | Railway สร้างจาก `Dockerfile` หรือ Railpack | ดู build log ของ deployment ล่าสุด |
 | วิธีแตกไฟล์และผูกโฟลเดอร์กับ service ก่อน `railway up --ci` | จดคำสั่งเต็มตอนปล่อยครั้งถัดไป |
+| การตรวจด้วย token จริงผ่าน gateway | จดวิธีขอ token ทดสอบไว้ในที่ที่ไม่ใช่ public แล้วลองเรียก |
 | ที่ที่ใช้รัน migration จริง | จดตอนรันครั้งถัดไป |
 | backup และการกู้ฐานข้อมูล, RTO และ RPO | ดูคำถามค้างใน [14-backup-dr.md](diagrams/14-backup-dr.md) และลองกู้ |
 | log รายคำขอ, วิธีดู log ด้วย CLI และระยะเวลาเก็บ | เรียก route หนึ่งครั้งแล้วดู log ใน Railway |
