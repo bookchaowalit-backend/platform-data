@@ -28,6 +28,7 @@
 2. จดจุดย้อนกลับ คือ ID ของ deployment ที่ใช้อยู่ คู่กับ SHA ที่ deployment **นั้น**รัน (ไม่ใช่ `RELEASE_SHA`)
    หา SHA จากบันทึกการปล่อยครั้งก่อน ถ้าไม่มีให้เขียนว่าไม่ทราบ ต้องจดเอง เพราะ deployment จาก CLI ไม่มี commit SHA ติดไป
    ([22-dora.md](diagrams/22-dora.md))
+   จดค่า[ตัวแปรของ service](#ตัวแปรของ-service) ที่ใช้อยู่ไว้ในที่ส่วนตัวด้วย (ไม่ใช่ใน repo) เพื่อใช้เทียบก่อนย้อน
 3. เทียบ migration ของ `RELEASE_SHA` กับฐานข้อมูลจริง ด้วยวิธีใน[ก่อนย้อน](#ก่อนย้อน)ข้อ 1
    ถ้ารุ่นนี้มีรายการที่ฐานข้อมูลยังไม่มี ทำหัวข้อ [Migration](#migration) ให้จบก่อน
 4. ตรวจว่า service มีตัวแปรครบ (ดู[ตัวแปร](#ตัวแปรของ-service))
@@ -36,14 +37,12 @@
 
    ```text
    git archive "$RELEASE_SHA"                 → แตกไฟล์ลงโฟลเดอร์ว่าง
-   railway up --ci --environment production   → รันในโฟลเดอร์นั้น
+   railway up --ci                            → รันในโฟลเดอร์นั้น
    ```
 
-   repo บันทึกไว้แค่ `git archive main` กับ `railway up --ci` ไม่มีวิธีแตกไฟล์และวิธีผูกโฟลเดอร์กับ project/service
-   **[ยังไม่ได้พิสูจน์]** ก่อนรันต้องดูให้แน่ว่าเป้าหมายคือ project `platform-data`, service `data-api`
-   และ environment `production` โดยระบุ environment ในคำสั่งให้ชัดด้วย `--environment production`
-   อย่าพึ่งค่าที่ CLI จำไว้ ตัวเลือกนี้มาจาก[เอกสาร Railway CLI](https://docs.railway.com/cli/up)
-   ไม่ได้อยู่ในบันทึกของ repo จึงให้ยืนยันกับ `railway up --help` ของรุ่นที่ใช้ก่อน
+   repo บันทึกไว้แค่ `git archive main` กับ `railway up --ci` ไม่มีวิธีแตกไฟล์, วิธีผูกโฟลเดอร์กับ project/service
+   และตัวเลือกสำหรับระบุเป้าหมาย **[ยังไม่ได้พิสูจน์]** ก่อนรันต้องดูให้แน่ว่าเป้าหมายที่ CLI จะใช้คือ
+   project `platform-data`, service `data-api` และ environment `production` ถ้ายืนยันไม่ได้ ห้ามรัน
 6. จด ID ของ deployment ใหม่คู่กับ `RELEASE_SHA` และเวลา เก็บไว้เป็นจุดย้อนกลับของครั้งถัดไป
 7. ทำ[ตรวจหลังปล่อย](#ตรวจหลังปล่อย)ทันที และดูว่า deployment ที่ใช้งานอยู่ใน `production` คือ ID ที่เพิ่งจด
 
@@ -134,18 +133,16 @@
    - ต่างกันแม้แถวเดียว: หยุด แล้วอ่าน[ย้อนข้าม migration](#ย้อนข้าม-migration)
 2. หยุดรับ admission ใหม่ และปิด consumer adapter ก่อน ตามกฎใน [runtime.md](runtime.md)
    ("Staged rollback and reconciliation") repo นี้ไม่มีสวิตช์สำหรับขั้นนี้ ต้องทำที่ฝั่งผู้เรียก
-3. รุ่นที่จะกลับไปต้องมี commit `869305b` ถ้าไม่มี ห้ามใช้ทาง A ให้เลือกรุ่นอื่นหรือใช้ทาง B
-   โดยไม่ revert `869305b` เพราะตัวกรองก่อนหน้านั้นอาจส่งข้อความใน exception ซึ่งมีข้อมูลส่วนตัว
-   หรือความลับไปที่ Sentry ([ADR-0005](diagrams/08-adr/ADR-0005-sentry-no-free-text.md))
-   การลบ `SENTRY_DSN` จาก service ก่อนย้อนไม่พอ เพราะ rollback อาจนำตัวแปรชุดเก่ากลับมาด้วย
-   ถ้าไม่รู้ SHA ของ deployment นั้น ให้ถือว่าไม่มี commit นี้
-4. ดูว่ารุ่นเก่าขาดการป้องกันอะไรไป:
+3. รุ่นที่จะกลับไปต้องมี commit `d9bfd68` อยู่ในประวัติ ตรวจด้วย `git merge-base --is-ancestor d9bfd68 <SHA>`
+   (exit code 0 คือมี) ถ้าไม่มีหรือไม่รู้ SHA ของ deployment นั้น ห้ามใช้ทาง A ให้เลือกรุ่นอื่นหรือใช้ทาง B
+   รุ่นก่อนหน้านั้นขาดการป้องกันอย่างน้อยหนึ่งข้อ:
 
-   | ย้อนไปก่อน commit | สิ่งที่หายไป |
+   | commit (ทั้งหมดอยู่ในประวัติของ `d9bfd68`) | การป้องกันที่หายไปถ้าไม่มี |
    |---|---|
-   | `d9bfd68` | การกันไม่ให้ `/v1/reservations` ปิดรายการของ service admission |
-   | `f91b7f2` | `/metrics` ต้องใช้ token และการปิดหน้า docs |
+   | `869305b` | การไม่ส่งข้อความใน exception ซึ่งมีข้อมูลส่วนตัวหรือความลับไป Sentry ([ADR-0005](diagrams/08-adr/ADR-0005-sentry-no-free-text.md)) |
    | `c74bbf3` | การตรวจ gateway ทั้งหมด แม้ยังตั้ง `GATEWAY_ASSERTION_MODE` ไว้ |
+   | `f91b7f2` | `/metrics` ต้องใช้ token และการปิดหน้า docs |
+   | `d9bfd68` | การกันไม่ให้ `/v1/reservations` ปิดรายการของ service admission |
 
 ตั้งแต่ `f2ce348` (commit ที่[อนุมานว่า](diagrams/22-dora.md)ปล่อยครั้งแรก) ถึง `6777b1d`
 ไฟล์ `migrations.py` ไม่เปลี่ยนเลย แต่ยังต้องเทียบกับฐานข้อมูลจริงตามข้อ 1 ทุกครั้ง
@@ -155,8 +152,12 @@
 ใช้เมื่อต้องการกลับเร็วและไม่ต้องสร้างใหม่
 
 1. ใน Railway เปิด service `data-api` แล้วเลือก deployment ที่จดไว้ตอนปล่อย
-2. สั่ง rollback ไปที่ deployment นั้น ถ้าไม่มีให้เลือก ใช้ทาง B
-3. ตรวจตัวแปรที่ deployment นั้นใช้จริงให้ครบตาม[ตัวแปรของ service](#ตัวแปรของ-service) แล้วทำ[ตรวจหลังปล่อย](#ตรวจหลังปล่อย)
+2. **ก่อนสั่ง rollback** เทียบตัวแปรที่ deployment นั้นจะนำกลับมากับค่าปัจจุบัน (หรือกับที่จดไว้ตอน[ปล่อย](#ปล่อย)ข้อ 2)
+   โดยเฉพาะ `DATABASE_URL` ซึ่งถ้าเป็นค่าเก่าอาจพาการเขียนจริงไปฐานข้อมูลอื่น รวมถึง `JWT_*`,
+   `GATEWAY_ASSERTION_*`, `PLATFORM_SYSTEM_WORKSPACE_ID` และ `SENTRY_*`
+   ถ้าต่างกัน หรือยืนยันไม่ได้ว่าเหมือนกัน ห้ามใช้ทาง A ให้ใช้ทาง B
+3. สั่ง rollback ไปที่ deployment นั้น ถ้าไม่มีให้เลือก ใช้ทาง B
+4. ตรวจตัวแปรที่ใช้จริงอีกครั้ง แล้วทำ[ตรวจหลังปล่อย](#ตรวจหลังปล่อย)
 
 หลักฐานที่มีคือ Railway API ตอบ `canRollback: true` ให้ deployment ช่วงหลัง
 ([14-backup-dr.md](diagrams/14-backup-dr.md)) ส่วนชื่อปุ่ม, ระยะเวลาที่เก็บรุ่นเก่า
@@ -170,7 +171,8 @@
 
 ใช้เมื่อทาง A ใช้ไม่ได้ หรือเมื่อต้องการให้ `main` ตรงกับของที่รันอยู่
 
-1. เปิด PR ที่ revert commit ที่มีปัญหา ห้าม revert migration ที่ apply แล้ว
+1. เปิด PR ที่ revert commit ที่มีปัญหา ห้าม revert migration ที่ apply แล้ว และห้าม revert commit ในตาราง
+   [ก่อนย้อน](#ก่อนย้อน)ข้อ 3 ถ้าตัวนั้นคือตัวปัญหา ให้แก้ไปข้างหน้า
 2. รอ `Check` และ `CI` ผ่าน แล้ว merge
 3. ทำหัวข้อ[ปล่อย](#ปล่อย)ตั้งแต่ข้อ 1
 
@@ -179,7 +181,6 @@
 ### หลังย้อน
 
 - [ตรวจหลังปล่อย](#ตรวจหลังปล่อย)ต้องผ่านทั้งสองส่วน
-  (ยกเว้น `/metrics` ซึ่งไม่ตรวจ token ในรุ่นก่อน `f91b7f2`)
 - เทียบรายการ pending/expired กับบันทึกของ provider ก่อนคืนยอดใด ๆ
 - ก่อนเปิดรับ admission อีกครั้ง ถ้าระบบใช้ service admission:
   1. `PLATFORM_SYSTEM_WORKSPACE_ID` ต้องมีและเป็นค่าที่ผู้เรียกใช้อยู่ ถ้าไม่มี service ยังขึ้นและ `/readyz` ผ่าน
