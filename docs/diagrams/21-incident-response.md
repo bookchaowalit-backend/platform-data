@@ -1,6 +1,6 @@
 # 21 — Incident response
 
-Status: **done** — ไม่มี RUNBOOK.md ใน repo; flow นี้ประกอบจาก alert channel ที่มีจริงและ rollback rules ใน [runtime.md](../runtime.md) (reused)
+Status: **done** — ขั้นตอนปล่อยและย้อนกลับอยู่ใน [RUNBOOK.md](../RUNBOOK.md); flow นี้ประกอบจาก alert channel ที่มีจริงและ rollback rules ใน [runtime.md](../runtime.md) (reused)
 
 ```mermaid
 flowchart TD
